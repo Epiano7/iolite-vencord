@@ -11,6 +11,7 @@ import { Button } from "@components/Button";
 import { sendMessage } from "@utils/discord";
 import definePlugin, { IconComponent, OptionType } from "@utils/types";
 import type { Channel, Message, MessageComponent, User } from "@vencord/discord-types";
+import * as WebpackCommon from "@webpack/common";
 import {
     AuthenticationStore,
     ChannelStore,
@@ -58,6 +59,23 @@ import {
     SapphireLookupPanel
 } from "./QuickPanel";
 import { EMPTY_COUNTS, EMPTY_STATS, IoliteStats, StatCommand, StatsPanel } from "./StatsPanel";
+
+type IoliteToastType = "success" | "failure";
+
+type CompatibleShowToast = {
+    (message: string, type: IoliteToastType): void;
+    (data: { text: string; variant: "success" | "critical"; }): void;
+};
+
+function showIoliteToast(text: string, type: IoliteToastType) {
+    const compatibleShowToast = showToast as unknown as CompatibleShowToast;
+
+    if ("Toasts" in WebpackCommon) {
+        compatibleShowToast(text, type);
+    } else {
+        compatibleShowToast({ text, variant: type === "failure" ? "critical" : "success" });
+    }
+}
 
 type PunishmentCommand = "ban" | "kick" | "mute" | "warn";
 type Destination = "current" | "private";
@@ -220,7 +238,7 @@ const settings = definePluginSettings({
         component: () => (
             <Button onClick={() => {
                 settings.store.recentReasons = { ban: [], mute: [] };
-                showToast("Iolite's saved ban and mute reasons were cleared.", "success");
+                showIoliteToast("Iolite's saved ban and mute reasons were cleared.", "success");
             }}>
                 Clear saved ban and mute reasons
             </Button>
@@ -440,7 +458,7 @@ const ModerationModeButton: ChatBarButtonFactory = ({ channel, isMainChat }) => 
         const next = !enabled;
         settings.store.moderationModeEnabled = next;
         setEnabled(next);
-        showToast(`Moderation Mode ${next ? "enabled" : "disabled"}.`, "success");
+        showIoliteToast(`Moderation Mode ${next ? "enabled" : "disabled"}.`, "success");
     };
 
     return (
@@ -507,7 +525,7 @@ function buildCommand(
 
 async function submitCommand(channelId: string | undefined, command: string) {
     if (!channelId) {
-        showToast("Iolite could not find a destination channel.", "failure");
+        showIoliteToast("Iolite could not find a destination channel.", "failure");
         return false;
     }
 
@@ -515,11 +533,11 @@ async function submitCommand(channelId: string | undefined, command: string) {
         const isBackgroundChannel = channelId !== SelectedChannelStore.getChannelId();
         await sendMessage(channelId, { content: command }, !isBackgroundChannel);
         ContextMenuApi.closeContextMenu();
-        showToast("Sapphire command sent.", "success");
+        showIoliteToast("Sapphire command sent.", "success");
         return true;
     } catch (error) {
         console.error("[Iolite] Failed to send command", error);
-        showToast("Sapphire command failed to send.", "failure");
+        showIoliteToast("Sapphire command failed to send.", "failure");
         return false;
     }
 }
@@ -646,7 +664,7 @@ function openQuickPanel(command: QuickCommand, user: User, guildId: string, chan
             onSubmit={(result: QuickPanelResult) => {
                 const destinationId = getDestinationId(guildId, result.destination, channel);
                 if (!destinationId) {
-                    showToast("Iolite could not find that destination channel.", "failure");
+                    showIoliteToast("Iolite could not find that destination channel.", "failure");
                     return;
                 }
 
@@ -670,7 +688,7 @@ function openQuickPanel(command: QuickCommand, user: User, guildId: string, chan
 function runPreset(preset: Preset, user: User, guildId: string, channel?: Channel) {
     const destinationId = getDestinationId(guildId, preset.destination, channel);
     if (!destinationId) {
-        showToast("That preset's destination channel is not configured.", "failure");
+        showIoliteToast("That preset's destination channel is not configured.", "failure");
         return;
     }
 
@@ -812,13 +830,13 @@ async function viewLookup(type: LookupType, user: User, guildId: string, channel
     const destination = getDefaultDestination(guildId);
     const destinationId = getDestinationId(guildId, destination, channel);
     if (!destinationId) {
-        showToast("Iolite could not find a destination channel.", "failure");
+        showIoliteToast("Iolite could not find a destination channel.", "failure");
         return;
     }
 
     const command = getLookupCommand(guildId, type);
     if (!command) {
-        showToast(`${LOOKUP_LABELS[type].action} is disabled because its command name is empty.`, "failure");
+        showIoliteToast(`${LOOKUP_LABELS[type].action} is disabled because its command name is empty.`, "failure");
         return;
     }
 
@@ -835,7 +853,7 @@ async function viewLookup(type: LookupType, user: User, guildId: string, channel
         lookupTimeout = window.setTimeout(() => {
             if (pendingLookup !== lookup) return;
             clearPendingLookup();
-            showToast(
+            showIoliteToast(
                 "Iolite did not detect Sapphire's response. Configure Sapphire Bot ID if the bot has a different name.",
                 "failure"
             );
@@ -899,7 +917,7 @@ function openRecentMessages(user: User, guildId: string, channel?: Channel) {
     ContextMenuApi.closeContextMenu();
     const channelId = getCurrentChannelId(channel);
     if (!channelId) {
-        showToast("Iolite could not find the current channel.", "failure");
+        showIoliteToast("Iolite could not find the current channel.", "failure");
         return;
     }
     const currentChannel = ChannelStore.getChannel(channelId);
@@ -1407,11 +1425,11 @@ function showSapphireConfirmation(message: Message, pending: PendingModerationCo
                         }
                     });
                     closeQuickPanel();
-                    showToast(`Sapphire: ${choice.label} sent.`, "success");
+                    showIoliteToast(`Sapphire: ${choice.label} sent.`, "success");
                     return true;
                 } catch (error) {
                     console.error("[Iolite] Failed to submit Sapphire confirmation", error);
-                    showToast("Sapphire confirmation failed. Open the original message and try there.", "failure");
+                    showIoliteToast("Sapphire confirmation failed. Open the original message and try there.", "failure");
                     return false;
                 }
             }}
@@ -1499,7 +1517,7 @@ function onPresetKeyDown(event: KeyboardEvent) {
 
     const guildId = activeProfileTarget.guildId ?? SelectedGuildStore.getGuildId();
     if (!guildId) {
-        showToast("Open the profile from a server before using an Iolite preset.", "failure");
+        showIoliteToast("Open the profile from a server before using an Iolite preset.", "failure");
         return;
     }
 

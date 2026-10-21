@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import * as WebpackCommon from "@webpack/common";
 import { GuildStore, showToast, useState } from "@webpack/common";
 
 export type StatCommand = "ban" | "kick" | "mute" | "warn";
@@ -15,6 +16,21 @@ export interface IoliteStats {
 }
 
 interface StatsPanelProps { stats: IoliteStats; }
+
+type CompatibleShowToast = {
+    (message: string, type: "success"): void;
+    (data: { text: string; variant: "success"; }): void;
+};
+
+function showSuccessToast(text: string) {
+    const compatibleShowToast = showToast as unknown as CompatibleShowToast;
+
+    if ("Toasts" in WebpackCommon) {
+        compatibleShowToast(text, "success");
+    } else {
+        compatibleShowToast({ text, variant: "success" });
+    }
+}
 
 export const EMPTY_COUNTS: StatCounts = { warn: 0, mute: 0, kick: 0, ban: 0 };
 export const EMPTY_STATS: IoliteStats = { total: { ...EMPTY_COUNTS }, guilds: {} };
@@ -65,7 +81,7 @@ export function StatsPanel({ stats }: StatsPanelProps) {
         link.download = `iolite-stats-${guildId === "all" ? "all-servers" : guildId}.png`;
         link.href = canvas.toDataURL("image/png");
         link.click();
-        showToast("Iolite stats image generated.", "success");
+        showSuccessToast("Iolite stats image generated.");
     };
 
     return <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
