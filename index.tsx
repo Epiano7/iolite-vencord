@@ -499,11 +499,88 @@ const LOOKUP_LABELS: Record<LookupType, { action: string; title: string; }> = {
 };
 
 function getLookupCommand(guildId: string, type: LookupType): string {
-    if (type === "warns") return "warns";
     const config = getGuildConfig(guildId);
     return type === "userinfo"
         ? config.userinfoCommand?.trim() || settings.store.userinfoCommand.trim()
         : config.casesCommand?.trim() || settings.store.casesCommand.trim();
+}
+
+let openingWarnsDraft = false;
+
+async function openWarnsDraft(guildId: string) {
+    if (openingWarnsDraft) return;
+
+    const channel = getPrivateChannel(guildId);
+    if (!channel) {
+        showIoliteToast("Set this server's private moderation channel before opening Sapphire /warns.", "failure");
+        return;
+    }
+
+    const command = "/warns";
+    const waitForComposer = () => new Promise<void>(resolve => window.setTimeout(resolve, 50));
+    const composerSelector = '[data-slate-editor="true"][contenteditable="true"][role="textbox"]';
+    const selectedChannel = () => SelectedChannelStore.getChannelId();
+    let composer: HTMLElement | undefined;
+    openingWarnsDraft = true;
+
+    try {
+        ContextMenuApi.closeContextMenu();
+        if (selectedChannel() !== channel.id) {
+            NavigationRouter.transitionTo(`/channels/${guildId}/${channel.id}`);
+        }
+
+        for (let attempt = 0; attempt < 60; attempt++) {
+            await waitForComposer();
+            if (selectedChannel() !== channel.id) continue;
+            const editors = [...document.querySelectorAll<HTMLElement>(composerSelector)]
+                .filter(editor => editor.getClientRects().length);
+            if (editors.length !== 1) continue;
+            [composer] = editors;
+            break;
+        }
+
+        if (!composer || selectedChannel() !== channel.id) {
+            showIoliteToast("Open the moderation channel's main composer and try View Warns again.", "failure");
+            return;
+        }
+
+        const editor = composer;
+        const draftText = () => editor.textContent?.replace(/[\u200B\uFEFF]/g, "");
+        if (draftText() || editor.querySelector('[contenteditable="false"]')) {
+            showIoliteToast("The moderation channel already has a draft. Finish it before opening /warns.", "failure");
+            return;
+        }
+
+        composer.focus();
+        if (document.activeElement !== composer || !document.execCommand("insertText", false, command)) {
+            showIoliteToast("Could not open the slash picker. Select Sapphire's /warns in the moderation channel.", "failure");
+            return;
+        }
+
+        for (let attempt = 0; attempt < 60; attempt++) {
+            await waitForComposer();
+            if (selectedChannel() !== channel.id || !composer.isConnected
+                || document.activeElement !== composer || draftText() !== command) return;
+
+            const matches = [...document.querySelectorAll<HTMLElement>('[role="option"][id^="autocomplete-"]')]
+                .filter(option => {
+                    if (!option.getClientRects().length) return false;
+                    const lines = option.innerText.split("\n").map(line => line.trim()).filter(Boolean);
+                    return /^\/warns(?:\s|$)/.test(lines[0] ?? "") && lines.at(-1) === "Sapphire";
+                });
+            if (matches.length === 1) {
+                matches[0].click();
+                return;
+            }
+        }
+
+        showIoliteToast("Select Sapphire's /warns from Discord's picker if it is available here.", "failure");
+    } catch (error) {
+        console.error("[Iolite] Could not open Sapphire /warns", error);
+        showIoliteToast("Could not open Sapphire /warns in the moderation channel.", "failure");
+    } finally {
+        openingWarnsDraft = false;
+    }
 }
 
 function buildCommand(
@@ -827,6 +904,11 @@ function makeGuildConfigurationItems(guildId: string) {
 }
 
 async function viewLookup(type: LookupType, user: User, guildId: string, channel?: Channel) {
+    if (type === "warns") {
+        await openWarnsDraft(guildId);
+        return;
+    }
+
     const destination = getDefaultDestination(guildId);
     const destinationId = getDestinationId(guildId, destination, channel);
     if (!destinationId) {
